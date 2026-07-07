@@ -10,11 +10,13 @@ API_BASE = "https://api.warframe.market"
 DATA_DIR = Path(__file__).parent / "data"
 PRIME_ITEMS_FILE = DATA_DIR / "prime_components.json"
 
+HEADERS = {"User-Agent": "El-Cheapo/1.0 (warframe-market scanner)"}
+
 
 def fetch_all_items() -> list[dict]:
     """Fetch all items from v2 API (returns everything in one call)."""
     print("Fetching all items...")
-    resp = requests.get(f"{API_BASE}/v2/items", timeout=30)
+    resp = requests.get(f"{API_BASE}/v2/items", headers=HEADERS, timeout=30)
     resp.raise_for_status()
 
     data = resp.json()["data"]  # v2 uses "data" key, returns full list

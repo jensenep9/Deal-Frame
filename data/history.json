@@ -1,0 +1,72 @@
+{
+  "zephyr_prime_chassis_blueprint": [
+    {
+      "ts": "2026-07-07T00:29:34.437237+00:00",
+      "wa_price": 8.016,
+      "low_sell": 7
+    }
+  ],
+  "redeemer_prime_blade": [
+    {
+      "ts": "2026-07-07T00:29:34.897317+00:00",
+      "wa_price": 7.215,
+      "low_sell": 5
+    }
+  ],
+  "akjagara_prime_receiver": [
+    {
+      "ts": "2026-07-07T00:29:35.355843+00:00",
+      "wa_price": 12.836,
+      "low_sell": 10
+    }
+  ],
+  "zhuge_prime_grip": [
+    {
+      "ts": "2026-07-07T00:29:35.908883+00:00",
+      "wa_price": 7.467,
+      "low_sell": 5
+    }
+  ],
+  "orthos_prime_blade": [
+    {
+      "ts": "2026-07-07T00:29:36.394281+00:00",
+      "wa_price": 4.594,
+      "low_sell": 3
+    }
+  ],
+  "loki_prime_systems_blueprint": [
+    {
+      "ts": "2026-07-07T00:29:36.855182+00:00",
+      "wa_price": 32.809,
+      "low_sell": 30
+    }
+  ],
+  "odonata_prime_harness_blueprint": [
+    {
+      "ts": "2026-07-07T00:29:37.320954+00:00",
+      "wa_price": 9.81,
+      "low_sell": 5
+    }
+  ],
+  "odonata_prime_systems_blueprint": [
+    {
+      "ts": "2026-07-07T00:29:37.811594+00:00",
+      "wa_price": 9.394,
+      "low_sell": 8
+    }
+  ],
+  "hikou_prime_pouch": [
+    {
+      "ts": "2026-07-07T00:29:38.276912+00:00",
+      "wa_price": 9.482,
+      "low_sell": 8
+    }
+  ],
+  "rhino_prime_neuroptics_blueprint": [
+    {
+      "ts": "2026-07-07T00:29:38.768272+00:00",
+      "wa_price": 12.72,
+      "low_sell": 10
+    }
+  ]
+}

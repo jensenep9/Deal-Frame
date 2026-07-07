@@ -27,6 +27,8 @@ API_V2 = "https://api.warframe.market/v2"
 DATA_DIR = Path(__file__).parent / "data"
 PRIME_LIST_FILE = DATA_DIR / "prime_components.json"
 
+HEADERS = {"User-Agent": "El-Cheapo/1.0 (warframe-market scanner)"}
+
 
 # ---- data loading ----
 
@@ -47,7 +49,7 @@ def fetch_best_sell(slug):
     """Fetch the lowest current sell order price from v2 API."""
     url = f"{API_V2}/orders/item/{slug}/top"
     try:
-        req = Request(url)
+        req = Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
         with urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read())
         payload = data.get("data", {})
@@ -118,7 +120,7 @@ def _fetch_v1_stats_cached(slug):
     for api_tf in set(tf_candidates):
         url = f"https://api.warframe.market/v1/items/{slug}/statistics?timeframe={api_tf}"
         try:
-            req = Request(url)
+            req = Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
             with urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read())
             payload = data.get("payload", {})
