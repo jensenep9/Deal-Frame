@@ -27,7 +27,7 @@ API_V2 = "https://api.warframe.market/v2"
 DATA_DIR = Path(__file__).parent / "data"
 PRIME_LIST_FILE = DATA_DIR / "prime_components.json"
 
-HEADERS = {"User-Agent": "El-Cheapo/1.0 (warframe-market scanner)"}
+HEADERS = {"User-Agent": "Deal-Frame/1.0 (warframe-market scanner)"}
 
 
 # ---- data loading ----

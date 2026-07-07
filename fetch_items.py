@@ -10,7 +10,7 @@ API_BASE = "https://api.warframe.market"
 DATA_DIR = Path(__file__).parent / "data"
 PRIME_ITEMS_FILE = DATA_DIR / "prime_components.json"
 
-HEADERS = {"User-Agent": "El-Cheapo/1.0 (warframe-market scanner)"}
+HEADERS = {"User-Agent": "Deal-Frame/1.0 (warframe-market scanner)"}
 
 
 def fetch_all_items() -> list[dict]:

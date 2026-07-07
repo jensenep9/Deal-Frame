@@ -1,11 +1,11 @@
-# El-Cheapo — Warframe Market Underpriced Item Scanner
+# Deal-Frame — Warframe Market Underpriced Item Scanner
 
 Scans [Warframe.Market](https://www.warframe.market/) for underpriced Prime components to find profitable trading opportunities.
 
 ## Setup (One-Time)
 
 ```bash
-cd /app/data/projects/el-cheapo
+cd /app/data/projects/deal-frame
 python3 -m venv venv
 source venv/bin/activate
 pip install requests
@@ -49,7 +49,7 @@ The scanner should run once per day to build up local price history and catch ne
 Add to crontab (`crontab -e`):
 ```cron
 # Run daily at midnight UTC
-0 0 * * * cd /app/data/projects/el-cheapo && ./run_daily.sh
+0 0 * * * cd /app/data/projects/deal-frame && ./run_daily.sh
 ```
 
 ### Option B: Docker Compose schedule (if using Watchtower/Dockron)
@@ -58,16 +58,16 @@ Use a cron-sidecar container or dockprom/dockron to trigger `./run_daily.sh`.
 ### Option C: Supervisord daemon
 If you want continuous monitoring, add this to supervisord config:
 ```ini
-[program:el-cheapo-scan]
-command=/app/data/projects/el-cheapo/venv/bin/python3 /app/data/projects/el-cheapo/scan_prices.py --min-discount 0.05
+[program:deal-frame-scan]
+command=/app/data/projects/deal-frame/venv/bin/python3 /app/data/projects/deal-frame/scan_prices.py --min-discount 0.05
 autostart=false
 startsecs=0
 stopwaitsecs=60
-stdout_logfile=/app/data/projects/el-cheapo/data/supervisor.log
-stderr_logfile=/app/data/projects/el-cheapo/data/supervisor_err.log
+stdout_logfile=/app/data/projects/deal-frame/data/supervisor.log
+stderr_logfile=/app/data/projects/deal-frame/data/supervisor_err.log
 ```
 
-Then trigger manually: `supervisorctl start el-cheapo-scan`
+Then trigger manually: `supervisorctl start deal-frame-scan`
 
 ### Option D: Manual
 Just run `python3 scan_prices.py` whenever you want fresh data.
@@ -88,4 +88,4 @@ Just run `python3 scan_prices.py` whenever you want fresh data.
 
 ## Authorizing with Warframe.Market API
 
-The script sends a custom User-Agent header (`El-Cheapo/1.0`) as recommended by the v2 API documentation. No API key is required for read-only access at these volumes.
+The script sends a custom User-Agent header (`Deal-Frame/1.0`) as recommended by the v2 API documentation. No API key is required for read-only access at these volumes.
