@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Scan prime component prices and find underpriced items.
-Queries historical weighted average (v1) + current best sell order (v2)
-for each prime component in the local manifest, then outputs items priced
-below their historical average.
+
+Strategy:
+  1. Check local price history for a moving average (local only, no API)
+  2. If not enough local data yet, fall back to v1 stats API (cached)
+  3. Compare against current best sell order (v2 API)
+  4. Record the result into local history for future scans
+
 Usage:
-    python scan_prices.py [--min-discount 0.05]
+    python scan_prices.py                    # full scan
+    python scan_prices.py --batch 10         # test with first 10 items
+    python scan_prices.py --min-discount 0.05
 """
 import argparse
 import json
@@ -14,11 +20,15 @@ from pathlib import Path
 from time import sleep
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
-API_V1 = "https://api.warframe.market/v1"
+
+from history import PriceHistory
+
 API_V2 = "https://api.warframe.market/v2"
 DATA_DIR = Path(__file__).parent / "data"
-STATS_CACHE_DIR = DATA_DIR / "stats_cache"
 PRIME_LIST_FILE = DATA_DIR / "prime_components.json"
+
+
+# ---- data loading ----
 
 def load_prime_list():
     """Load the filtered prime component manifest."""
@@ -30,8 +40,53 @@ def load_prime_list():
         data = json.load(f)
     return [item["slug"] for item in data["items"]]
 
-def get_cached_stats(slug, max_age_hours=6):
-    """Return cached stats dict if fresh enough, else None."""
+
+# ---- v2 orders (live only) ----
+
+def fetch_best_sell(slug):
+    """Fetch the lowest current sell order price from v2 API."""
+    url = f"{API_V2}/orders/item/{slug}/top"
+    try:
+        req = Request(url)
+        with urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read())
+        payload = data.get("data", {})
+        sell_orders = payload.get("sell", [])
+        if sell_orders and sell_orders[0].get("platinum"):
+            return sell_orders[0]["platinum"]
+    except (HTTPError, URLError):
+        pass
+    return None
+
+
+# ---- price reference: local history → v1 fallback ----
+
+def get_price_reference(slug, history: PriceHistory):
+    """Return (price, source) tuple.
+
+    Tries local moving average first; falls back to cached v1 stats.
+    Returns (None, None) if nothing available.
+    """
+    # 1. Local history — fast, no API call
+    days = [90, 30, 14]
+    for d in days:
+        avg = history.moving_average(slug, days=d)
+        if avg is not None:
+            return (avg, f"local_{d}d")
+
+    # 2. v1 stats fallback (with caching)
+    wa = _fetch_v1_stats_cached(slug)
+    if wa is not None:
+        return (wa, "v1_api")
+
+    return (None, None)
+
+
+# ---- v1 stats with caching (only used as fallback) ----
+
+STATS_CACHE_DIR = DATA_DIR / "stats_cache"
+
+def _get_cached_stats(slug, max_age_hours=6):
     cache_file = STATS_CACHE_DIR / f"{slug}.json"
     if not cache_file.exists():
         return None
@@ -43,135 +98,159 @@ def get_cached_stats(slug, max_age_hours=6):
     with open(cache_file, "r") as f:
         return json.load(f)
 
-def save_stats_cache(slug, data):
-    """Save stats result to disk cache."""
+def _save_stats_cache(slug, data):
     STATS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     with open(STATS_CACHE_DIR / f"{slug}.json", "w") as f:
         json.dump(data, f)
 
-# Timeframe aliases: v1 uses "90days", "48hours" etc - map our names to actual keys
 TIMEFRAME_MAP = {"3months": ["90days"], "1month": ["30days"], "2weeks": ["14days"]}
-def fetch_stats(slug, timeframe="3months"):
-    """Fetch weighted average price from v1 stats API. Tries multiple timeframes."""
-    cached = get_cached_stats(slug)
+
+def _fetch_v1_stats_cached(slug):
+    """Fetch weighted average from v1 stats API (cached 6h)."""
+    cached = _get_cached_stats(slug)
     if cached and "wa_price" in cached:
         return cached["wa_price"]
-    # Build list of (api_timeframe,) pairs to try
+
     tf_candidates = []
-    for key in [timeframe] + list(TIMEFRAME_MAP.keys())[1:]:  # original + fallbacks
-        if key in TIMEFRAME_MAP:
-            tf_candidates.extend(TIMEFRAME_MAP[key])
+    for key in TIMEFRAME_MAP:
+        tf_candidates.extend(TIMEFRAME_MAP[key])
+
     for api_tf in set(tf_candidates):
-        url = f"{API_V1}/items/{slug}/statistics?timeframe={api_tf}"
-        req = Request(url)
+        url = f"https://api.warframe.market/v1/items/{slug}/statistics?timeframe={api_tf}"
         try:
+            req = Request(url)
             with urlopen(req, timeout=15) as resp:
                 data = json.loads(resp.read())
             payload = data.get("payload", {})
-            # Stats are nested under statistics_live or statistics_closed sections
             for section in ["statistics_live", "statistics_closed"]:
                 if api_tf in payload.get(section, {}):
                     stats_list = payload[section][api_tf]
                     if stats_list:
-                        wa_price = stats_list[-1].get("wa_price")  # last entry is most recent aggregate
-                        if wa_price and wa_price > 0:
-                            result = {"wa_price": wa_price, "timeframe": f"{section}/{api_tf}"}
-                            save_stats_cache(slug, result)
-                            return wa_price
-        except (HTTPError, URLError, KeyError):
+                        wa = stats_list[-1].get("wa_price")
+                        if wa and wa > 0:
+                            result = {"wa_price": wa, "timeframe": f"{section}/{api_tf}"}
+                            _save_stats_cache(slug, result)
+                            return wa
+        except (HTTPError, URLError):
             continue
-    print(f"    [warn] No stats found for {slug}")
+
     return None
 
-def fetch_best_sell(slug):
-    """Fetch the lowest current sell order price from v2 API."""
-    url = f"{API_V2}/orders/item/{slug}/top"
-    req = Request(url)
-    try:
-        with urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read())
-        # V2 wraps in "data", not "payload" like v1
-        payload = data.get("data", {})
-        sell_orders = payload.get("sell", [])
-        if sell_orders and sell_orders[0].get("platinum"):
-            return sell_orders[0]["platinum"]  # cheapest first
-    except (HTTPError, URLError):
-        pass
-    return None
 
-def scan_prices(slugs, min_discount=0.02, delay=0.34):
-    """Scan all slugs for underpriced items."""
+# ---- main scan loop ----
+
+def scan_prices(slugs, history: PriceHistory, min_discount=0.02, delay=0.34):
+    """Scan slugs for underpriced items, recording results to history."""
     results = []
     total = len(slugs)
-    errors = 0
     no_data = 0
     print(f"Scanning {total} prime components...")
-    print("-" * 60)
+    print("-" * 65)
+
     for i, slug in enumerate(slugs):
         if i > 0:
             sleep(delay)
-        wa_price = fetch_stats(slug)
+
+        ref_price, source = get_price_reference(slug, history)
         sell_price = fetch_best_sell(slug)
-        if wa_price is None or sell_price is None:
+
+        # Record into local history regardless (builds up over time)
+        history.record(slug, wa_price=ref_price, low_sell=sell_price)
+
+        if ref_price is None or sell_price is None:
             no_data += 1
             continue
-        discount = (wa_price - sell_price) / wa_price
+
+        discount = (ref_price - sell_price) / ref_price
         results.append({
             "slug": slug,
-            "wa_price": wa_price,
+            "ref_price": ref_price,
             "sell_price": sell_price,
             "discount": discount,
+            "source": source,
         })
-    print("-" * 60)
-    print(f"Scanned {total} items | {len(results)} with data")
-    if no_data > 0:
-        print(f"No stats/orders available: {no_data}")
-    # Filter and sort by discount (highest first)
-    underpriced = [r for r in results if r["discount"] >= min_discount]
-    underpriced.sort(key=lambda x: x["discount"], reverse=True)
-    premium = [r for r in results if r["discount"] < 0]
-    premium.sort(key=lambda x: x["discount"])
+
+    # Flush history to disk every 10 items and at the end
+    if total > 10:
+        print(f"    [saving progress to local history...]")
+        history.save()
+
+    print("-" * 65)
+    print(f"Scanned {total} | {len(results)} with data | "
+          f"{no_data} skipped (no stats/orders)")
+
+    # Filter and sort
+    underpriced = sorted(
+        [r for r in results if r["discount"] >= min_discount],
+        key=lambda x: x["discount"], reverse=True,
+    )
+    premium = sorted(
+        [r for r in results if r["discount"] < 0],
+        key=lambda x: x["discount"],
+    )
+
     return underpriced, premium
 
-def main():
-    parser = argparse.ArgumentParser(description="Find underpriced prime components")
-    parser.add_argument(
-        "--min-discount", type=float, default=0.02,
-        help="Minimum discount threshold (default 0.02 = 2%%)"
-    )
-    args = parser.parse_args()
-    slugs = load_prime_list()
-    underpriced, premium = scan_prices(slugs, min_discount=args.min_discount)
-    sep = "=" * 63
-    
-    print(f"{sep}")
-    print("UNDERPRICED (below weighted average)")
+
+# ---- output formatting ----
+
+def print_results(underpriced, premium):
+    sep = "=" * 65
+
+    # --- Underpriced ---
+    print(f"\n{sep}")
+    print("UNDERPRICED (below reference price)")
     print(sep)
     if underpriced:
-        header = f"  {{'Item':<42}} {{'Avg Price':>10}}   {{'Low Sell':>9}}   {{'Discount':>8}}"
-        print(header)
+        print(f"  {'Item':<42} {'Ref':>8}   {'LowSell':>7}   {'Discount':>9}  {'Source'}")
         for item in underpriced:
+            src = f"{item['source']:<10}" if len(item.get('slug','')) > 35 else item['source']
             print(
                 f"  {item['slug']:<42} "
-                f"{item['wa_price']:>10.2f}   "
-                f"{item['sell_price']:>9.2f}   "  
-                f"{item['discount']*100:>7.1f}%  "
+                f"{item['ref_price']:>8.2f}   "
+                f"{item['sell_price']:>7.2f}   "
+                f"{item['discount']*100:>8.1f}%  "
+                f"{src}"
             )
     else:
-        print("  No underpriced items found.")
+        print("  (none found)")
+
+    # --- Premium (top 10) ---
     if premium:
-        print(f"{sep}")
-        print("PREMIUM (above weighted average)")
+        print(f"\n{sep}")
+        print("PREMIUM (above reference — top 10)")
         print(sep)
-        header = f"  {{'Item':<42}} {{'Avg Price':>10}}   {{'Low Sell':>9}}   {{'Premium':>8}}"  
-        print(header)
+        print(f"  {'Item':<42} {'Ref':>8}   {'LowSell':>7}   {'Premium':>9}")
         for item in premium[:10]:
             print(
                 f"  {item['slug']:<42} "
-                f"{item['wa_price']:>10.2f}   "
-                f"{item['sell_price']:>9.2f}   "  
-                f"{abs(item['discount'])*100:>7.1f}%  "
+                f"{item['ref_price']:>8.2f}   "
+                f"{item['sell_price']:>7.2f}   "
+                f"{abs(item['discount'])*100:>8.1f}%"
             )
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Find underpriced prime components")
+    parser.add_argument("--min-discount", type=float, default=0.02,
+                        help="Minimum discount threshold (default 0.02)")
+    parser.add_argument("--batch", type=int, default=None,
+                        help="Only scan first N items (for testing)")
+    args = parser.parse_args()
+
+    slugs = load_prime_list()
+    if args.batch:
+        print(f"[test mode] scanning only first {args.batch} items")
+        slugs = slugs[:args.batch]
+
+    history = PriceHistory()
+    underpriced, premium = scan_prices(slugs, history, min_discount=args.min_discount)
+
+    # Save final batch to disk
+    history.save()
+
+    print_results(underpriced, premium)
+
 
 if __name__ == "__main__":
     main()
