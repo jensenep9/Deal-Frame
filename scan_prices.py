@@ -33,13 +33,23 @@ HEADERS = {"User-Agent": "Deal-Frame/1.0 (warframe-market scanner)"}
 # ---- data loading ----
 
 def load_prime_list():
-    """Load the filtered prime component manifest."""
+    """Load the filtered prime item manifest. Warns if list is stale."""
     if not PRIME_LIST_FILE.exists():
         print(f"[!] Prime list not found at {PRIME_LIST_FILE}")
         print("    Run 'python fetch_items.py' first to build it.")
         sys.exit(1)
     with open(PRIME_LIST_FILE, "r") as f:
         data = json.load(f)
+    
+    # Show breakdown if available (new format)
+    breakdown = data.get("breakdown", {})
+    updated = data.get("updated_at", "unknown")
+    count = len(data["items"])
+    type_str = ""
+    if breakdown:
+        type_str = f" ({breakdown['components']} components, {breakdown['weapons']} weapons, {breakdown['warframes']} warframes)"
+    
+    print(f"Loaded {count} prime items{type_str}, last updated {updated}")
     return [item["slug"] for item in data["items"]]
 
 

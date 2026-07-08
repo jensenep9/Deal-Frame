@@ -24,19 +24,41 @@ def fetch_all_items() -> list[dict]:
     return data
 
 
-def filter_prime_components(items: list[dict]) -> list[dict]:
-    """Filter for prime components only (exclude sets, mods, etc.)."""
+def filter_prime_items(items: list[dict]) -> tuple[list[dict], dict]:
+    """Filter for prime tradeable items: components, full weapons, and warframes.
+    
+    Excludes sets (bundles), mods, cosmetics, and other non-tradeables.
+    
+    Returns:
+        Tuple of (filtered_items, breakdown_stats)
+    """
     result = []
+    stats = {"components": 0, "weapons": 0, "warframes": 0}
 
     for item in items:
         tags = set(item.get("tags", []))
 
-        # Must be tagged as prime AND component
-        if "prime" not in tags or "component" not in tags:
+        # Must be prime
+        if "prime" not in tags:
             continue
 
-        # Skip sets (bundles)
+        # Skip sets (bundles) — price stable relative to component sums
         if "set" in tags:
+            continue
+
+        # Accept: components, full weapons, full warframes
+        item_type = None
+        if "component" in tags:
+            item_type = "component"
+            stats["components"] += 1
+        elif "weapon" in tags and "blueprint" not in tags:
+            item_type = "weapon"
+            stats["weapons"] += 1
+        elif "warframe" in tags and "blueprint" not in tags:
+            item_type = "warframe"
+            stats["warframes"] += 1
+
+        if item_type is None:
             continue
 
         result.append({
@@ -46,30 +68,43 @@ def filter_prime_components(items: list[dict]) -> list[dict]:
             "tags": [t for t in sorted(tags) if t not in {"prime"}],  # Prime implied
         })
 
-    print(f"Filtered to {len(result)} prime components")
-    return result
+    total = len(result)
+    print(f"Filtered to {total} prime items ({stats['components']} components, "
+          f"{stats['weapons']} weapons, {stats['warframes']} warframes)")
+    return result, stats
 
 
-def save_prime_items(components: list[dict]) -> Path:
-    """Save filtered component list to disk."""
+def save_prime_items(items: list[dict], stats: dict) -> Path:
+    """Save filtered prime item list to disk with breakdown metadata."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    with open(PRIME_ITEMS_FILE, "w") as f:
-        json.dump({"items": components, "count": len(components)}, f, indent=2)
+    payload = {
+        "items": items,
+        "count": len(items),
+        "breakdown": stats,
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S %Z"),
+    }
 
-    print(f"Saved {len(components)} items to {PRIME_ITEMS_FILE}")
+    with open(PRIME_ITEMS_FILE, "w") as f:
+        json.dump(payload, f, indent=2)
+
+    print(f"Saved {len(items)} items to {PRIME_ITEMS_FILE}")
     return PRIME_ITEMS_FILE
 
 
 def main():
-    items = fetch_all_items()
-    components = filter_prime_components(items)
-    save_prime_items(components)
+    all_items = fetch_all_items()
+    prime_items, stats = filter_prime_items(all_items)
+    save_prime_items(prime_items, stats)
 
-    # Print summary by set name (items in same set share naming pattern)
-    print("\n--- Summary ---")
-    for item in sorted(components, key=lambda x: (x["name"], x["slug"]))[:10]:
-        print(f"  {item['name']:<45} slug={item['slug']}")
+    # Print summary by type
+    print("\n--- Sample items ---")
+    for item_type in ["component", "weapon", "warframe"]:
+        samples = [i for i in sorted(prime_items, key=lambda x: x["name"])
+                   if item_type in i["tags"]]
+        print(f"\n  {item_type.upper()}s ({len(samples)} total):")
+        for item in samples[:5]:
+            print(f"    {item['name']:<40} slug={item['slug']}")
 
 
 if __name__ == "__main__":
