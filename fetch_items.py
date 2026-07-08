@@ -51,12 +51,14 @@ def filter_prime_items(items: list[dict]) -> tuple[list[dict], dict]:
         if "component" in tags:
             item_type = "component"
             stats["components"] += 1
-        elif "weapon" in tags and "blueprint" not in tags:
-            item_type = "weapon"
+        elif "weapon" in tags:
+            # Full weapon (not a component — checked above)
             stats["weapons"] += 1
-        elif "warframe" in tags and "blueprint" not in tags:
-            item_type = "warframe"
+            item_type = "weapon"
+        elif "warframe" in tags:
+            # Full warframe (not a component — checked above)
             stats["warframes"] += 1
+            item_type = "warframe"
 
         if item_type is None:
             continue
@@ -65,6 +67,7 @@ def filter_prime_items(items: list[dict]) -> tuple[list[dict], dict]:
             "id": item["id"],
             "slug": item["slug"],
             "name": item.get("i18n", {}).get("en", {}).get("name", ""),
+            "type": item_type,  # explicit classification for downstream use
             "tags": [t for t in sorted(tags) if t not in {"prime"}],  # Prime implied
         })
 
@@ -99,10 +102,9 @@ def main():
 
     # Print summary by type
     print("\n--- Sample items ---")
-    for item_type in ["component", "weapon", "warframe"]:
-        samples = [i for i in sorted(prime_items, key=lambda x: x["name"])
-                   if item_type in i["tags"]]
-        print(f"\n  {item_type.upper()}s ({len(samples)} total):")
+    for itype in ["component", "weapon", "warframe"]:
+        samples = [i for i in sorted(prime_items, key=lambda x: x["name"]) if i.get("type") == itype]
+        print(f"\n  {itype.upper()}s ({len(samples)} total):")
         for item in samples[:5]:
             print(f"    {item['name']:<40} slug={item['slug']}")
 
