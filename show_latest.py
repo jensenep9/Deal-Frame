@@ -29,9 +29,13 @@ def show_from_log():
     if not LOG_FILE.exists():
         print(f"No log file at {LOG_FILE}"); sys.exit(1)
     content = LOG_FILE.read_text()
-    timestamps = list(re.finditer(r"--- (.+?) ---", content))
+    timestamps = list(re.finditer(r"^---\s+(.+?)\s+---$", content, re.MULTILINE))
     if not timestamps:
-        print("No scan entries in log"); sys.exit(1)
+        # Fallback: look for any line starting with --- and containing a date keyword
+        timestamps = list(re.finditer(r"---.*?(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec).*?---", content))
+    if not timestamps:
+        print(f"No scan entries in log file\nFile exists ({len(content)} bytes), but no timestamp markers found.")
+        sys.exit(1)
     ts = timestamps[-1].group(1).strip()
     start = timestamps[-1].end()
     latest = content[start:]

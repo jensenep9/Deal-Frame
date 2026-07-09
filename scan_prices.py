@@ -2,10 +2,9 @@
 """Scan prime component prices and find underpriced items.
 
 Strategy:
-  1. Check local price history for a moving average (local only, no API)
-  2. If not enough local data yet, fall back to v1 stats API (cached)
-  3. Compare against current best sell order (v2 API)
-  4. Record the result into local history for future scans
+  1. Use local price history moving average as reference (90d → 30d → 14d)
+  2. Compare against current best sell order (v2 API)
+  3. Record the result into local history for future scans
 
 Usage:
     python scan_prices.py                    # full scan
@@ -71,82 +70,18 @@ def fetch_best_sell(slug):
     return None
 
 
-# ---- price reference: local history → v1 fallback ----
+# ---- price reference: local history only ----
 
 def get_price_reference(slug, history: PriceHistory):
-    """Return (price, source) tuple.
+    """Return (price, source) tuple from local moving average.
 
-    Tries local moving average first; falls back to cached v1 stats.
-    Returns (None, None) if nothing available.
+    Tries 90d → 30d → 14d windows. Returns (None, None) if nothing available.
     """
-    # 1. Local history — fast, no API call
-    days = [90, 30, 14]
-    for d in days:
+    for d in [90, 30, 14]:
         avg = history.moving_average(slug, days=d)
         if avg is not None:
             return (avg, f"local_{d}d")
-
-    # 2. v1 stats fallback (with caching)
-    wa = _fetch_v1_stats_cached(slug)
-    if wa is not None:
-        return (wa, "v1_api")
-
     return (None, None)
-
-
-# ---- v1 stats with caching (only used as fallback) ----
-
-STATS_CACHE_DIR = DATA_DIR / "stats_cache"
-
-def _get_cached_stats(slug, max_age_hours=6):
-    cache_file = STATS_CACHE_DIR / f"{slug}.json"
-    if not cache_file.exists():
-        return None
-    age = datetime.now(timezone.utc) - datetime.fromtimestamp(
-        cache_file.stat().st_mtime, tz=timezone.utc
-    )
-    if age > timedelta(hours=max_age_hours):
-        return None
-    with open(cache_file, "r") as f:
-        return json.load(f)
-
-def _save_stats_cache(slug, data):
-    STATS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    with open(STATS_CACHE_DIR / f"{slug}.json", "w") as f:
-        json.dump(data, f)
-
-TIMEFRAME_MAP = {"3months": ["90days"], "1month": ["30days"], "2weeks": ["14days"]}
-
-def _fetch_v1_stats_cached(slug):
-    """Fetch weighted average from v1 stats API (cached 6h)."""
-    cached = _get_cached_stats(slug)
-    if cached and "wa_price" in cached:
-        return cached["wa_price"]
-
-    tf_candidates = []
-    for key in TIMEFRAME_MAP:
-        tf_candidates.extend(TIMEFRAME_MAP[key])
-
-    for api_tf in set(tf_candidates):
-        url = f"https://api.warframe.market/v1/items/{slug}/statistics?timeframe={api_tf}"
-        try:
-            req = Request(url, headers={"User-Agent": HEADERS["User-Agent"]})
-            with urlopen(req, timeout=15) as resp:
-                data = json.loads(resp.read())
-            payload = data.get("payload", {})
-            for section in ["statistics_live", "statistics_closed"]:
-                if api_tf in payload.get(section, {}):
-                    stats_list = payload[section][api_tf]
-                    if stats_list:
-                        wa = stats_list[-1].get("wa_price")
-                        if wa and wa > 0:
-                            result = {"wa_price": wa, "timeframe": f"{section}/{api_tf}"}
-                            _save_stats_cache(slug, result)
-                            return wa
-        except (HTTPError, URLError):
-            continue
-
-    return None
 
 
 # ---- main scan loop ----
