@@ -21,6 +21,7 @@ from urllib.request import urlopen, Request
 from urllib.error import HTTPError, URLError
 
 from history import PriceHistory
+from report import print_table
 
 API_V2 = "https://api.warframe.market/v2"
 DATA_DIR = Path(__file__).parent / "data"
@@ -139,42 +140,22 @@ def scan_prices(slugs, history: PriceHistory, min_discount=0.02, delay=0.34):
     return underpriced, premium
 
 
-# ---- output formatting ----
+# ---- output (uses shared report module) ----
 
-def print_results(underpriced, premium):
+def print_scan_results(underpriced, premium):
+    """Print scan results using the shared report.print_table formatter."""
     sep = "=" * 65
 
-    # --- Underpriced ---
     print(f"\n{sep}")
     print("UNDERPRICED (below reference price)")
     print(sep)
-    if underpriced:
-        print(f"  {'Item':<42} {'Ref':>8}   {'LowSell':>7}   {'Discount':>9}  {'Source'}")
-        for item in underpriced:
-            src = f"{item['source']:<10}" if len(item.get('slug','')) > 35 else item['source']
-            print(
-                f"  {item['slug']:<42} "
-                f"{item['ref_price']:>8.2f}   "
-                f"{item['sell_price']:>7.2f}   "
-                f"{item['discount']*100:>8.1f}%  "
-                f"{src}"
-            )
-    else:
-        print("  (none found)")
+    print_table(underpriced)
 
-    # --- Premium (top 10) ---
     if premium:
         print(f"\n{sep}")
-        print("PREMIUM (above reference — top 10)")
+        print(f"PREMIUM (above reference — top 10)")
         print(sep)
-        print(f"  {'Item':<42} {'Ref':>8}   {'LowSell':>7}   {'Premium':>9}")
-        for item in premium[:10]:
-            print(
-                f"  {item['slug']:<42} "
-                f"{item['ref_price']:>8.2f}   "
-                f"{item['sell_price']:>7.2f}   "
-                f"{abs(item['discount'])*100:>8.1f}%"
-            )
+        print_table(premium[:10])
 
 
 def main():
@@ -196,7 +177,7 @@ def main():
     # Save final batch to disk
     history.save()
 
-    print_results(underpriced, premium)
+    print_scan_results(underpriced, premium)
 
 
 if __name__ == "__main__":
