@@ -6,7 +6,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 HISTORY_FILE = Path("data/history.json")
-LOG_FILE = Path("logs/daily.log")
+LOG_FILE = Path("logs/cron.log")
 
 def read_history():
     if not HISTORY_FILE.exists():
