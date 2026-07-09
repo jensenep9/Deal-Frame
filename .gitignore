@@ -1,5 +1,10 @@
 __pycache__/
 *.pyc
 .env
+
+# Local data files — stay on machine, never push
+data/history.json
+data/prime_components.json
 data/stats_cache/
+
 venv/
